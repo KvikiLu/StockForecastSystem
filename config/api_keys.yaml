@@ -1,0 +1,11 @@
+# config/api_keys.yaml
+alpha_vantage:
+  api_key: "UWS8IW9NN54RGL2V"
+  enabled: true
+
+# Для будущих API можно добавить:
+yahoo_finance:
+  enabled: false
+iex_cloud:
+  api_key: ""
+  enabled: false
