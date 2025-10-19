@@ -1,0 +1,19 @@
+fundamental_indicators:
+- P/E
+- P/B
+- Dividend_Yield
+market_indicators:
+- VIX
+- SP500
+news_sentiment: false
+rolling_windows:
+- 5
+- 10
+- 20
+technical_indicators:
+- SMA_20
+- SMA_50
+- RSI
+- MACD
+- BB_Upper
+- BB_Lower

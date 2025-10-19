@@ -1,0 +1,14 @@
+- api_key: ''
+  base_url: https://query1.finance.yahoo.com/v8/finance/
+  enabled: true
+  name: Yahoo Finance
+  priority: 1
+  rate_limit: 10
+  type: yahoo
+- api_key: ''
+  base_url: https://www.alphavantage.co/query
+  enabled: false
+  name: Alpha Vantage
+  priority: 2
+  rate_limit: 5
+  type: alpha_vantage

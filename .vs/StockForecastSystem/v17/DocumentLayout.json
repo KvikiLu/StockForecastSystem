@@ -1,0 +1,80 @@
+{
+  "Version": 1,
+  "WorkspaceRootPath": "C:\\Users\\Maibenben\\Documents\\MasterThesis\\StockForecastSystem\\",
+  "Documents": [
+    {
+      "AbsoluteMoniker": "D:0:0:{E8FC3884-73BD-4959-85A6-3F2677BE75F8}|StockForecastSystem.pyproj|C:\\Users\\Maibenben\\Documents\\MasterThesis\\StockForecastSystem\\main.py||{8B382828-6202-11D1-8870-0000F87579D2}",
+      "RelativeMoniker": "D:0:0:{E8FC3884-73BD-4959-85A6-3F2677BE75F8}|StockForecastSystem.pyproj|solutionrelative:main.py||{8B382828-6202-11D1-8870-0000F87579D2}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{E8FC3884-73BD-4959-85A6-3F2677BE75F8}|StockForecastSystem.pyproj|C:\\Users\\Maibenben\\Documents\\MasterThesis\\StockForecastSystem\\config\\languages\\ru.json||{90A6B3A7-C1A3-4009-A288-E2FF89E96FA0}",
+      "RelativeMoniker": "D:0:0:{E8FC3884-73BD-4959-85A6-3F2677BE75F8}|StockForecastSystem.pyproj|solutionrelative:config\\languages\\ru.json||{90A6B3A7-C1A3-4009-A288-E2FF89E96FA0}"
+    }
+  ],
+  "DocumentGroupContainers": [
+    {
+      "Orientation": 1,
+      "VerticalTabListWidth": 256,
+      "DocumentGroups": [
+        {
+          "DockedHeight": 288,
+          "SelectedChildIndex": 0,
+          "Children": [
+            {
+              "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "main.py",
+              "DocumentMoniker": "C:\\Users\\Maibenben\\Documents\\MasterThesis\\StockForecastSystem\\main.py",
+              "RelativeDocumentMoniker": "main.py",
+              "ToolTip": "C:\\Users\\Maibenben\\Documents\\MasterThesis\\StockForecastSystem\\main.py",
+              "RelativeToolTip": "main.py",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001001|",
+              "WhenOpened": "2025-10-13T21:54:20.65Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 1,
+              "Title": "ru.json",
+              "DocumentMoniker": "C:\\Users\\Maibenben\\Documents\\MasterThesis\\StockForecastSystem\\config\\languages\\ru.json",
+              "RelativeDocumentMoniker": "config\\languages\\ru.json",
+              "ToolTip": "C:\\Users\\Maibenben\\Documents\\MasterThesis\\StockForecastSystem\\config\\languages\\ru.json",
+              "RelativeToolTip": "config\\languages\\ru.json",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAqwAcAAAAVAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001642|",
+              "WhenOpened": "2025-10-13T20:42:54.198Z",
+              "EditorCaption": ""
+            }
+          ]
+        },
+        {
+          "DockedHeight": 112,
+          "SelectedChildIndex": -1,
+          "Children": [
+            {
+              "$type": "Bookmark",
+              "Name": "ST:1:0:{08a1bf1d-7967-4afc-8253-1790862ab8c9}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:2:0:{08a1bf1d-7967-4afc-8253-1790862ab8c9}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:1:0:{d212f56b-c48a-434c-a121-1c5d80b59b9f}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{0ad07096-bba9-4900-a651-0598d26f6d24}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{34e76e81-ee4a-11d0-ae2e-00a0c90fffc3}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

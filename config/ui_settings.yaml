@@ -1,0 +1,8 @@
+auto_refresh: false
+chart_animation: true
+default_company: AAPL
+language: ru
+refresh_interval: 300
+show_confidence_intervals: true
+show_technical_indicators: true
+theme: dark

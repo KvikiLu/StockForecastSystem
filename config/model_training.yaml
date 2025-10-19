@@ -1,0 +1,12 @@
+batch_size: 32
+dropout_rate: 0.2
+early_stopping_patience: 15
+epochs: 100
+forecast_days: 1
+learning_rate: 0.001
+lookback_days: 60
+lstm_units:
+- 100
+- 100
+model_type: lstm
+validation_split: 0.2

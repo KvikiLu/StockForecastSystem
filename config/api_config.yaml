@@ -1,0 +1,5 @@
+cache_enabled: true
+cache_ttl: 300
+parallel_requests: 5
+retry_attempts: 3
+timeout: 30

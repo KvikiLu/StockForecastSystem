@@ -1,0 +1,6 @@
+2025-10-19 20:58:06,743 - root - ERROR - Критическая ошибка при запуске: (unicode error) 'utf-8' codec can't decode byte 0xcc in position 1: invalid continuation byte (main_window.py, line 5)
+2025-10-19 21:01:47,575 - root - ERROR - Критическая ошибка при запуске: (unicode error) 'utf-8' codec can't decode byte 0xcc in position 1: invalid continuation byte (main_window.py, line 5)
+2025-10-19 21:04:16,208 - root - ERROR - Критическая ошибка при запуске: (unicode error) 'utf-8' codec can't decode byte 0xcc in position 1: invalid continuation byte (main_window.py, line 5)
+2025-10-19 21:21:55,987 - root - ERROR - Критическая ошибка при запуске: invalid syntax (model_manager.py, line 520)
+2025-10-19 22:13:09,032 - root - ERROR - Критическая ошибка при запуске: cannot import name 'SystemIntegrator' from partially initialized module 'system_integrator' (most likely due to a circular import) (c:\Users\Maibenben\Documents\MasterThesis\StockForecastSystem\integration\system_integrator.py)
+2025-10-19 22:13:38,644 - root - ERROR - Критическая ошибка при запуске: cannot import name 'SystemIntegrator' from partially initialized module 'system_integrator' (most likely due to a circular import) (C:\Users\Maibenben\Documents\MasterThesis\StockForecastSystem\integration\system_integrator.py)
