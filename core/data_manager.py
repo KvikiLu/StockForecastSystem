@@ -1,6 +1,6 @@
 """
 МОДУЛЬ DATA_MANAGER.PY
-Ответственный за: подключение к биржам, загрузку данных, кэширование, валидацию
+Улучшенная версия с автоматическим переключением между реальными и тестовыми данными
 """
 
 import pandas as pd
@@ -30,13 +30,16 @@ class DataSource(ABC):
         pass
 
 class AlphaVantageSource(DataSource):
-    """Реализация для Alpha Vantage API"""
+    """Реализация для Alpha Vantage API с интеллектуальным fallback"""
     
     def __init__(self):
         self.api_key = self._load_api_key()
         self.base_url = "https://www.alphavantage.co/query"
         self._last_request_time = 0
         self._request_delay = 1
+        self._api_working = True  # Флаг работоспособности API
+        self._consecutive_failures = 0  # Счетчик последовательных ошибок
+        self._max_failures = 3  # Максимальное количество ошибок перед переходом на fallback
         
         # Все символы будут работать с вашим ключом
         self.symbol_mapping = {
@@ -71,6 +74,7 @@ class AlphaVantageSource(DataSource):
             if not config_path:
                 print("❌ Файл конфигурации API ключей не найден")
                 print("💡 Создайте файл config/api_keys.yaml с вашим ключом")
+                self._api_working = False
                 return "demo"
             
             with open(config_path, 'r', encoding='utf-8') as file:
@@ -84,15 +88,23 @@ class AlphaVantageSource(DataSource):
             else:
                 print("⚠ Используется демо-ключ Alpha Vantage")
                 print("💡 Обновите ваш API ключ в config/api_keys.yaml")
+                self._api_working = False
                 return "demo"
                 
         except Exception as e:
             print(f"⚠ Ошибка загрузки API ключа: {e}")
             print("💡 Используется демо-ключ")
+            self._api_working = False
             return "demo"
     
     def get_historical_data(self, symbol, period="2y", interval="1d"):
-        """Загрузка исторических данных через Alpha Vantage"""
+        """Загрузка исторических данных с автоматическим fallback"""
+        
+        # Если API не работает, сразу используем fallback
+        if not self._api_working:
+            print(f"🔧 API отключен, используем тестовые данные для {symbol}")
+            return self._create_fallback_data(symbol, "API отключен")
+        
         print(f"\n🔍 ALPHA VANTAGE: Загрузка данных для {symbol}")
         
         # Используем оригинальный символ с вашим ключом
@@ -110,7 +122,7 @@ class AlphaVantageSource(DataSource):
             print(f"  1. Отправляем запрос к Alpha Vantage...")
             start_time = time.time()
             
-            response = requests.get(url, timeout=15)
+            response = requests.get(url, timeout=10)
             load_time = time.time() - start_time
             print(f"  ✅ Ответ получен за {load_time:.2f} сек")
             
@@ -121,19 +133,36 @@ class AlphaVantageSource(DataSource):
                 if "Error Message" in data:
                     error_msg = data["Error Message"]
                     print(f"  ❌ Ошибка API: {error_msg}")
-                    return self._create_fallback_data(symbol, f"Alpha Vantage: {error_msg}")
+                    self._consecutive_failures += 1
+                    return self._handle_api_failure(symbol, f"Alpha Vantage: {error_msg}")
                 
                 if "Note" in data:
-                    print(f"  ⚠ Примечание API: {data['Note']}")
+                    note_msg = data["Note"]
+                    print(f"  ⚠ Примечание API: {note_msg}")
+                    # Если это лимит запросов, отключаем API
+                    if "rate limit" in note_msg.lower() or "upgrade" in note_msg.lower():
+                        print("  🔄 Достигнут лимит API, переходим на тестовые данные")
+                        self._api_working = False
+                        return self._create_fallback_data(symbol, "Лимит API")
                 
                 if "Information" in data:
-                    print(f"  ℹ Информация: {data['Information']}")
+                    info_msg = data["Information"]
+                    print(f"  ℹ Информация: {info_msg}")
+                    # Если это лимит запросов, отключаем API
+                    if "rate limit" in info_msg.lower():
+                        print("  🔄 Достигнут лимит запросов, переходим на тестовые данные")
+                        self._api_working = False
+                        return self._create_fallback_data(symbol, "Лимит запросов")
                 
                 time_series = data.get("Time Series (Daily)", {})
                 
                 if not time_series:
                     print(f"  ❌ Нет данных для символа {mapped_symbol}")
-                    return self._create_fallback_data(symbol, "Символ не найден в Alpha Vantage")
+                    self._consecutive_failures += 1
+                    return self._handle_api_failure(symbol, "Символ не найден в Alpha Vantage")
+                
+                # Сброс счетчика ошибок при успешном запросе
+                self._consecutive_failures = 0
                 
                 print(f"  2. Обрабатываем данные...")
                 df_data = []
@@ -166,12 +195,82 @@ class AlphaVantageSource(DataSource):
                 
             else:
                 print(f"  ❌ HTTP ошибка: {response.status_code}")
-                return self._create_fallback_data(symbol, f"HTTP ошибка {response.status_code}")
+                self._consecutive_failures += 1
+                return self._handle_api_failure(symbol, f"HTTP ошибка {response.status_code}")
                 
         except Exception as e:
             print(f"  ❌ Ошибка загрузки: {e}")
-            return self._create_fallback_data(symbol, f"Ошибка: {e}")
+            self._consecutive_failures += 1
+            return self._handle_api_failure(symbol, f"Ошибка: {e}")
     
+    def _handle_api_failure(self, symbol, reason):
+        """Обработка неудачных запросов к API"""
+        print(f"  🔄 Обработка ошибки API: {reason}")
+        
+        # Если слишком много ошибок подряд, отключаем API
+        if self._consecutive_failures >= self._max_failures:
+            print(f"  ⚠ Слишком много ошибок ({self._consecutive_failures}), отключаем API")
+            self._api_working = False
+        
+        return self._create_fallback_data(symbol, reason)
+    
+    def _create_fallback_data(self, symbol, reason):
+        """Создание реалистичных тестовых данных"""
+        print(f"  🔄 Создание реалистичных тестовых данных: {reason}")
+        
+        # Создаем даты за последние 100 дней
+        dates = pd.date_range(end=datetime.now(), periods=100, freq='D')
+        
+        # Базовые цены для популярных акций
+        base_prices = {
+            'AAPL': 180, 'TSLA': 250, 'MSFT': 330, 'GOOGL': 140, 'AMZN': 130,
+            'META': 320, 'NVDA': 450, 'JPM': 170, 'JNJ': 150, 'V': 240
+        }
+        
+        base_price = base_prices.get(symbol, 100)
+        
+        # Создаем реалистичный тренд с шумом
+        trend = np.linspace(-0.1, 0.15, 100)  # От -10% до +15%
+        noise = np.random.normal(0, 0.02, 100)  # 2% дневная волатильность
+        
+        prices = base_price * (1 + trend + noise)
+        
+        # Создаем OHLC данные
+        data = pd.DataFrame({
+            'Open': prices * (1 + np.random.normal(0, 0.01, 100)),
+            'High': prices * (1 + np.abs(np.random.normal(0, 0.015, 100))),
+            'Low': prices * (1 - np.abs(np.random.normal(0, 0.015, 100))),
+            'Close': prices,
+            'Volume': np.random.randint(1000000, 50000000, 100)
+        }, index=dates)
+        
+        # Добавляем реалистичные технические индикаторы
+        data = self._calculate_advanced_indicators(data)
+        
+        print(f"  ✅ Создано реалистичных тестовых записей: {len(data)}")
+        print(f"  💰 Средняя цена: ${data['Close'].mean():.2f}")
+        return data
+    
+    def enable_api(self):
+        """Включение API (может быть вызвано при получении нового ключа)"""
+        self._api_working = True
+        self._consecutive_failures = 0
+        print("✅ API включен")
+    
+    def disable_api(self):
+        """Отключение API (принудительный переход на тестовые данные)"""
+        self._api_working = False
+        print("🔧 API отключен, используются тестовые данные")
+    
+    def get_api_status(self):
+        """Получение статуса API"""
+        return {
+            'working': self._api_working,
+            'consecutive_failures': self._consecutive_failures,
+            'api_key_loaded': bool(self.api_key and self.api_key != "demo")
+        }
+
+    # Остальные методы остаются без изменений
     def get_company_info(self, symbol):
         """Получение информации о компании через Alpha Vantage"""
         try:
@@ -370,31 +469,6 @@ class AlphaVantageSource(DataSource):
         stoch_k = 100 * (data['Close'] - low_min) / (high_max - low_min)
         stoch_d = stoch_k.rolling(window=smooth_k).mean()
         return stoch_k, stoch_d
-    
-    def _create_fallback_data(self, symbol, reason):
-        """Создание тестовых данных если Alpha Vantage не работает"""
-        print(f"  🔄 Создание тестовых данных: {reason}")
-        
-        dates = pd.date_range(end=datetime.now(), periods=100, freq='D')
-        
-        # Реалистичные тестовые данные
-        base_price = 150 if symbol == 'AAPL' else 100
-        trend = np.linspace(0, 0.2, 100)
-        noise = np.random.normal(0, 0.02, 100)
-        
-        prices = base_price * (1 + trend + noise)
-        
-        data = pd.DataFrame({
-            'Open': prices * (1 + np.random.normal(0, 0.01, 100)),
-            'High': prices * (1 + np.abs(np.random.normal(0, 0.015, 100))),
-            'Low': prices * (1 - np.abs(np.random.normal(0, 0.015, 100))),
-            'Close': prices,
-            'Volume': np.random.randint(1000000, 50000000, 100)
-        }, index=dates)
-        
-        data = self._calculate_advanced_indicators(data)
-        print(f"  ✅ Создано тестовых записей: {len(data)}")
-        return data
 
 class DataCache:
     """Класс для кэширования данных в SQLite"""
@@ -466,6 +540,26 @@ class DataManager:
             return source.get_company_info(symbol)
         return {'name': symbol, 'sector': 'Unknown', 'industry': 'Unknown'}
     
+    def get_api_status(self):
+        """Получение статуса API"""
+        source = self.sources[self.current_source]
+        if source and hasattr(source, 'get_api_status'):
+            return source.get_api_status()
+        return {'working': False, 'consecutive_failures': 0, 'api_key_loaded': False}
+    
+    def enable_api(self):
+        """Включение API"""
+        source = self.sources[self.current_source]
+        if source and hasattr(source, 'enable_api'):
+            source.enable_api()
+    
+    def disable_api(self):
+        """Отключение API"""
+        source = self.sources[self.current_source]
+        if source and hasattr(source, 'disable_api'):
+            source.disable_api()
+
+    # Остальные методы валидации остаются без изменений
     def validate_data_quality(self, data, symbol):
         """Расширенная валидация качества данных"""
         print(f"🔍 Валидация данных для {symbol}...")
@@ -598,13 +692,9 @@ class DataManager:
 if __name__ == "__main__":
     dm = DataManager()
     
-    # Тест установки источника данных
-    success = dm.set_data_source("alpha_vantage")
-    print(f"Источник Alpha Vantage установлен: {success}")
-    
-    # Тест поиска компаний
-    companies = dm.get_available_companies("Apple")
-    print("Найдены компании:", companies)
+    # Тест статуса API
+    api_status = dm.get_api_status()
+    print(f"Статус API: {api_status}")
     
     # Тест загрузки данных
     data = dm.load_historical_data("AAPL", "1mo")

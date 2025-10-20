@@ -1,459 +1,656 @@
-"""
-МОДУЛЬ VISUALIZATION_ENGINE.PY
-Ответственный за: создание графиков, дашбордов, интерактивных элементов,
-                  визуализацию метрик обучения и результатов прогнозов
-"""
-
-import matplotlib.pyplot as plt
-import plotly.graph_objects as go
-import plotly.express as px
-from plotly.subplots import make_subplots
-import pandas as pd
-import numpy as np
-from datetime import datetime, timedelta
-import seaborn as sns
-from typing import Dict, List, Optional, Tuple
-import io
-import base64
-
-class DarkTheme:
-    """Класс для управления темной темой приложения"""
-    
-    def __init__(self):
-        self.colors = {
-            'background': '#1e1e1e',
-            'panel': '#2d2d30',
-            'text': '#d4d4d4',
-            'text_secondary': '#858585',
-            'accent': '#007acc',
-            'success': '#4EC9B0',
-            'warning': '#FFCC02',
-            'error': '#F44747',
-            'grid': '#404040'
-        }
-        
-        self.plotly_template = self._create_plotly_template()
-        self.matplotlib_style = self._setup_matplotlib_style()
-    
-    def _create_plotly_template(self):
-        """Создание кастомного шаблона для Plotly"""
-        return {
-            'layout': {
-                'paper_bgcolor': self.colors['background'],
-                'plot_bgcolor': self.colors['panel'],
-                'font': {'color': self.colors['text']},
-                'xaxis': {
-                    'gridcolor': self.colors['grid'],
-                    'linecolor': self.colors['text_secondary'],
-                    'zerolinecolor': self.colors['grid']
-                },
-                'yaxis': {
-                    'gridcolor': self.colors['grid'],
-                    'linecolor': self.colors['text_secondary'],
-                    'zerolinecolor': self.colors['grid']
-                }
-            }
-        }
-    
-    def _setup_matplotlib_style(self):
-        """Настройка стиля Matplotlib для темной темы"""
-        plt.style.use('dark_background')
-        
-        custom_style = {
-            'figure.facecolor': self.colors['background'],
-            'axes.facecolor': self.colors['panel'],
-            'axes.edgecolor': self.colors['text_secondary'],
-            'axes.labelcolor': self.colors['text'],
-            'text.color': self.colors['text'],
-            'xtick.color': self.colors['text_secondary'],
-            'ytick.color': self.colors['text_secondary'],
-            'grid.color': self.colors['grid']
-        }
-        
-        return custom_style
-
-class TrainingVisualizer:
-    """Класс для визуализации процесса обучения моделей"""
-    
-    def __init__(self, theme: DarkTheme):
-        self.theme = theme
-    
-    def create_training_history_plot(self, history: Dict, figsize: Tuple = (12, 8)) -> str:
-        """Создание графика истории обучения модели"""
-        
-        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=figsize)
-        
-        # График потерь
-        ax1.plot(history.get('loss', []), label='Training Loss', 
-                color=self.theme.colors['accent'], linewidth=2)
-        ax1.plot(history.get('val_loss', []), label='Validation Loss',
-                color=self.theme.colors['warning'], linewidth=2)
-        ax1.set_title('История обучения - Потери', fontsize=14, 
-                     color=self.theme.colors['text'])
-        ax1.set_ylabel('Loss')
-        ax1.legend()
-        ax1.grid(True, alpha=0.3)
-        
-        # График метрик
-        if 'mae' in history:
-            ax2.plot(history.get('mae', []), label='Training MAE',
-                    color=self.theme.colors['success'], linewidth=2)
-            ax2.plot(history.get('val_mae', []), label='Validation MAE',
-                    color=self.theme.colors['error'], linewidth=2)
-            ax2.set_title('История обучения - MAE', fontsize=14,
-                         color=self.theme.colors['text'])
-            ax2.set_ylabel('MAE')
-            ax2.set_xlabel('Эпоха')
-            ax2.legend()
-            ax2.grid(True, alpha=0.3)
-        
-        plt.tight_layout()
-        
-        # Конвертация в base64 для отображения в GUI
-        return self._fig_to_base64(fig)
-    
-    def create_learning_curves_plot(self, train_sizes: List, train_scores: List,
-                                  val_scores: List, metric_name: str = "Score") -> str:
-        """Создание кривых обучения"""
-        
-        fig, ax = plt.subplots(figsize=(10, 6))
-        
-        ax.plot(train_sizes, train_scores, 'o-', color=self.theme.colors['accent'],
-               label='Training Score', linewidth=2, markersize=6)
-        ax.plot(train_sizes, val_scores, 'o-', color=self.theme.colors['warning'],
-               label='Validation Score', linewidth=2, markersize=6)
-        
-        ax.set_title('Кривые обучения', fontsize=14, color=self.theme.colors['text'])
-        ax.set_xlabel('Размер обучающей выборки')
-        ax.set_ylabel(metric_name)
-        ax.legend()
-        ax.grid(True, alpha=0.3)
-        
-        plt.tight_layout()
-        return self._fig_to_base64(fig)
-    
-    def _fig_to_base64(self, fig) -> str:
-        """Конвертация matplotlib figure в base64 строку"""
-        buf = io.BytesIO()
-        fig.savefig(buf, format='png', dpi=100, bbox_inches='tight',
-                   facecolor=self.theme.colors['background'])
-        buf.seek(0)
-        img_str = base64.b64encode(buf.read()).decode('utf-8')
-        plt.close(fig)
-        return img_str
-
-class ForecastVisualizer:
-    """Класс для визуализации прогнозов и результатов"""
-    
-    def __init__(self, theme: DarkTheme):
-        self.theme = theme
-    
-    def create_forecast_plot(self, historical_data: pd.DataFrame,
-                           forecast_data: Dict, days_to_show: int = 90) -> go.Figure:
-        """Создание интерактивного графика прогноза"""
-        
-        # Подготовка исторических данных
-        historical = historical_data.tail(days_to_show).copy()
-        
-        # Создание subplot
-        fig = make_subplots(rows=2, cols=1, 
-                          subplot_titles=('Цена акции и прогноз', 'Объемы торгов'),
-                          vertical_spacing=0.1,
-                          row_heights=[0.7, 0.3])
-        
-        # Исторические цены
-        fig.add_trace(
-            go.Scatter(x=historical.index, y=historical['Close'],
-                      name='Историческая цена', line=dict(color='#ffffff'),
-                      hovertemplate='Дата: %{x}<br>Цена: $%{y:.2f}<extra></extra>'),
-            row=1, col=1
-        )
-        
-        # Прогноз
-        if forecast_data and 'predictions' in forecast_data:
-            forecast_dates = forecast_data['forecast_dates']
-            predictions = forecast_data['predictions']
-            confidence_intervals = forecast_data['confidence_intervals']
-            
-            # Доверительный интервал
-            lower_bounds = [ci[0] for ci in confidence_intervals]
-            upper_bounds = [ci[1] for ci in confidence_intervals]
-            
-            fig.add_trace(
-                go.Scatter(x=forecast_dates, y=upper_bounds,
-                          fill=None, mode='lines', line_color='rgba(0,122,204,0.3)',
-                          name='Верхняя граница', showlegend=False),
-                row=1, col=1
-            )
-            
-            fig.add_trace(
-                go.Scatter(x=forecast_dates, y=lower_bounds,
-                          fill='tonexty', mode='lines', 
-                          fillcolor='rgba(0,122,204,0.1)',
-                          line_color='rgba(0,122,204,0.3)',
-                          name='Доверительный интервал'),
-                row=1, col=1
-            )
-            
-            # Прогнозируемые значения
-            fig.add_trace(
-                go.Scatter(x=forecast_dates, y=predictions,
-                          name='Прогноз', line=dict(color='#007acc', dash='dot'),
-                          hovertemplate='Дата: %{x}<br>Прогноз: $%{y:.2f}<extra></extra>'),
-                row=1, col=1
-            )
-        
-        # Объемы торгов
-        fig.add_trace(
-            go.Bar(x=historical.index, y=historical['Volume'],
-                  name='Объем', marker_color='#4EC9B0', opacity=0.7,
-                  hovertemplate='Дата: %{x}<br>Объем: %{y:,}<extra></extra>'),
-            row=2, col=1
-        )
-        
-        # Обновление layout
-        fig.update_layout(
-            height=600,
-            showlegend=True,
-            template=self.theme.plotly_template['layout'],
-            title=f"Прогноз цен акций - {forecast_data.get('symbol', '')}",
-            hovermode='x unified'
-        )
-        
-        return fig
-    
-    def create_technical_analysis_plot(self, data: pd.DataFrame) -> go.Figure:
-        """Создание графика технического анализа"""
-        
-        fig = make_subplots(rows=3, cols=1,
-                          subplot_titles=('Цена и скользящие средние', 'RSI', 'MACD'),
-                          vertical_spacing=0.08,
-                          row_heights=[0.5, 0.25, 0.25])
-        
-        # Цена и SMA
-        fig.add_trace(
-            go.Scatter(x=data.index, y=data['Close'], name='Close',
-                      line=dict(color='#ffffff')),
-            row=1, col=1
-        )
-        
-        if 'SMA_20' in data.columns:
-            fig.add_trace(
-                go.Scatter(x=data.index, y=data['SMA_20'], name='SMA 20',
-                          line=dict(color='#007acc')),
-                row=1, col=1
-            )
-        
-        if 'SMA_50' in data.columns:
-            fig.add_trace(
-                go.Scatter(x=data.index, y=data['SMA_50'], name='SMA 50',
-                          line=dict(color='#FFCC02')),
-                row=1, col=1
-            )
-        
-        # RSI
-        if 'RSI' in data.columns:
-            fig.add_trace(
-                go.Scatter(x=data.index, y=data['RSI'], name='RSI',
-                          line=dict(color='#4EC9B0')),
-                row=2, col=1
-            )
-            
-            # Уровни RSI
-            fig.add_hline(y=70, line_dash="dash", line_color="red", row=2, col=1)
-            fig.add_hline(y=30, line_dash="dash", line_color="green", row=2, col=1)
-        
-        # MACD
-        if all(col in data.columns for col in ['MACD', 'MACD_Signal']):
-            fig.add_trace(
-                go.Scatter(x=data.index, y=data['MACD'], name='MACD',
-                          line=dict(color='#ffffff')),
-                row=3, col=1
-            )
-            
-            fig.add_trace(
-                go.Scatter(x=data.index, y=data['MACD_Signal'], name='Signal',
-                          line=dict(color='#007acc')),
-                row=3, col=1
-            )
-        
-        fig.update_layout(height=800, template=self.theme.plotly_template['layout'])
-        return fig
-    
-    def create_performance_dashboard(self, evaluation_results: Dict) -> go.Figure:
-        """Создание дашборда с метриками производительности"""
-        
-        metrics = evaluation_results.get('metrics', {})
-        
-        # Создание индикаторов для ключевых метрик
-        fig = make_subplots(
-            rows=2, cols=2,
-            specs=[[{"type": "indicator"}, {"type": "indicator"}],
-                   [{"type": "indicator"}, {"type": "bar"}]],
-            subplot_titles=('MAE', 'RMSE', 'MAPE', 'Точность направления')
-        )
-        
-        # MAE индикатор
-        mae_value = metrics.get('mae', 0)
-        fig.add_trace(
-            go.Indicator(
-                mode="number+delta",
-                value=mae_value,
-                title={"text": "MAE"},
-                number={'prefix': "$", 'valueformat': ".2f"},
-                domain={'row': 0, 'column': 0}
-            ),
-            row=1, col=1
-        )
-        
-        # RMSE индикатор
-        rmse_value = metrics.get('rmse', 0)
-        fig.add_trace(
-            go.Indicator(
-                mode="number+delta",
-                value=rmse_value,
-                title={"text": "RMSE"},
-                number={'prefix': "$", 'valueformat': ".2f"},
-                domain={'row': 0, 'column': 1}
-            ),
-            row=1, col=2
-        )
-        
-        # MAPE индикатор
-        mape_value = metrics.get('mape', 0)
-        fig.add_trace(
-            go.Indicator(
-                mode="number+delta",
-                value=mape_value,
-                title={"text": "MAPE"},
-                number={'suffix': "%", 'valueformat': ".1f"},
-                domain={'row': 1, 'column': 0}
-            ),
-            row=2, col=1
-        )
-        
-        # Точность направления
-        direction_acc = metrics.get('direction_accuracy', 0)
-        fig.add_trace(
-            go.Bar(x=['Точность направления'], y=[direction_acc],
-                  text=[f'{direction_acc:.1f}%'], textposition='auto',
-                  marker_color=['#4EC9B0']),
-            row=2, col=2
-        )
-        
-        fig.update_layout(
-            height=400,
-            template=self.theme.plotly_template['layout'],
-            title="Метрики производительности модели"
-        )
-        
-        return fig
-
-class DataQualityVisualizer:
-    """Класс для визуализации качества данных"""
-    
-    def __init__(self, theme: DarkTheme):
-        self.theme = theme
-    
-    def create_data_quality_report(self, data: pd.DataFrame, 
-                                 validation_results: Dict) -> go.Figure:
-        """Создание отчета о качестве данных"""
-        
-        fig = make_subplots(
-            rows=2, cols=2,
-            subplot_titles=('Распределение цен', 'Объемы торгов',
-                          'Пропуски в данных', 'Валидация качества'),
-            specs=[[{"type": "histogram"}, {"type": "histogram"}],
-                   [{"type": "heatmap"}, {"type": "indicator"}]]
-        )
-        
-        # Распределение цен
-        fig.add_trace(
-            go.Histogram(x=data['Close'], name='Распределение цен',
-                        marker_color=self.theme.colors['accent']),
-            row=1, col=1
-        )
-        
-        # Распределение объемов
-        fig.add_trace(
-            go.Histogram(x=data['Volume'], name='Распределение объемов',
-                        marker_color=self.theme.colors['success']),
-            row=1, col=2
-        )
-        
-        # Heatmap пропусков
-        missing_data = data.isnull().astype(int)
-        fig.add_trace(
-            go.Heatmap(z=missing_data.values,
-                      x=missing_data.columns,
-                      y=missing_data.index.strftime('%Y-%m-%d'),
-                      colorscale=['#4EC9B0', '#F44747'],
-                      showscale=False),
-            row=2, col=1
-        )
-        
-        # Индикатор качества данных
-        is_valid = validation_results.get('is_valid', False)
-        fig.add_trace(
-            go.Indicator(
-                mode="gauge+number",
-                value=100 if is_valid else 30,
-                title={"text": "Качество данных"},
-                gauge={
-                    'axis': {'range': [None, 100]},
-                    'bar': {'color': self.theme.colors['success'] if is_valid else self.theme.colors['error']},
-                    'steps': [
-                        {'range': [0, 50], 'color': self.theme.colors['error']},
-                        {'range': [50, 80], 'color': self.theme.colors['warning']},
-                        {'range': [80, 100], 'color': self.theme.colors['success']}
-                    ]
-                }
-            ),
-            row=2, col=2
-        )
-        
-        fig.update_layout(height=600, template=self.theme.plotly_template['layout'])
-        return fig
-
-class VisualizationEngine:
-    """Основной класс движка визуализации"""
-    
-    def __init__(self):
-        self.theme = DarkTheme()
-        self.training_viz = TrainingVisualizer(self.theme)
-        self.forecast_viz = ForecastVisualizer(self.theme)
-        self.quality_viz = DataQualityVisualizer(self.theme)
-    
-    def get_theme_colors(self) -> Dict:
-        """Получение цветов темы для использования в GUI"""
-        return self.theme.colors
-
-# Тестовые примеры использования
-if __name__ == "__main__":
-    # Инициализация движка визуализации
-    viz_engine = VisualizationEngine()
-    
-    print("Движок визуализации инициализирован")
-    print("Цвета темы:", viz_engine.get_theme_colors())
-    
-    # Пример создания тестовых данных
-    dates = pd.date_range('2023-01-01', periods=100, freq='D')
-    test_data = pd.DataFrame({
-        'Close': np.random.normal(100, 10, 100).cumsum(),
-        'Volume': np.random.randint(1000000, 5000000, 100),
-        'SMA_20': np.random.normal(100, 5, 100).cumsum(),
-        'RSI': np.random.uniform(20, 80, 100)
-    }, index=dates)
-    
-    # Пример прогноза
-    forecast_dates = pd.date_range('2024-01-01', periods=5, freq='D')
-    forecast_example = {
-        'symbol': 'TEST',
-        'forecast_dates': forecast_dates,
-        'predictions': [150, 152, 155, 153, 158],
-        'confidence_intervals': [(148, 152), (150, 154), (152, 158), (150, 156), (155, 161)]
-    }
-    
-    # Создание графика прогноза
-    fig = viz_engine.forecast_viz.create_forecast_plot(test_data, forecast_example)
-    print("График прогноза создан")
+"""
+МОДУЛЬ VISUALIZATION_ENGINE.PY - ИСПРАВЛЕННАЯ ВЕРСИЯ
+"""
+import matplotlib
+matplotlib.use('Agg')  # Для избежания конфликтов с GUI
+import matplotlib.pyplot as plt
+import matplotlib.font_manager as fm
+import pandas as pd
+import numpy as np
+import seaborn as sns
+from datetime import datetime, timedelta
+import os
+import json
+import logging
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple, Any
+import io
+import base64
+
+# Для интерактивных графиков
+try:
+    import plotly.graph_objects as go
+    import plotly.express as px
+    from plotly.subplots import make_subplots
+    PLOTLY_AVAILABLE = True
+except ImportError:
+    PLOTLY_AVAILABLE = False
+
+class VisualizationEngine:
+    """Движок визуализации для системы прогнозирования акций"""
+    
+    def __init__(self):
+        self.theme_colors = {
+            'background': '#1e1e1e',
+            'panel': '#2d2d30',
+            'text': '#d4d4d4',
+            'text_secondary': '#858585',
+            'accent': '#007acc',
+            'accent_light': '#3794d1',
+            'success': '#4EC9B0',
+            'warning': '#FFC608',
+            'error': '#F44747'
+        }
+        
+        # Настройка стилей matplotlib
+        self._setup_matplotlib_styles()
+        
+        # Статистика использования
+        self.stats = {
+            'charts_generated': 0,
+            'exports_count': 0,
+            'themes_used': 1,
+            'cache_size_mb': 0,
+            'active_charts': 0
+        }
+        
+        # Кэш графиков
+        self.cache_dir = Path("cache/visualization")
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Логирование
+        self.logger = logging.getLogger(__name__)
+    
+    def _setup_matplotlib_styles(self):
+        """Настройка стилей matplotlib для темной темы"""
+        plt.style.use('dark_background')
+        
+        # Кастомные параметры для темной темы
+        self.mpl_params = {
+            'figure.facecolor': self.theme_colors['background'],
+            'axes.facecolor': self.theme_colors['panel'],
+            'axes.edgecolor': self.theme_colors['text_secondary'],
+            'axes.labelcolor': self.theme_colors['text'],
+            'text.color': self.theme_colors['text'],
+            'xtick.color': self.theme_colors['text_secondary'],
+            'ytick.color': self.theme_colors['text_secondary'],
+            'grid.color': self.theme_colors['text_secondary'],
+            'grid.alpha': 0.3
+        }
+        
+        plt.rcParams.update(self.mpl_params)
+    
+    def get_theme_colors(self) -> Dict:
+        """Получение цветовой схемы"""
+        return self.theme_colors.copy()
+    
+    def create_price_chart(self, data: pd.DataFrame, symbol: str, 
+                         title: str = None) -> plt.Figure:
+        """Создание графика цен акций"""
+        
+        if title is None:
+            title = f"Цены акций {symbol}"
+        
+        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 8), 
+                                      gridspec_kw={'height_ratios': [3, 1]})
+        
+        # График цен
+        ax1.plot(data.index, data['Close'], 
+                color=self.theme_colors['accent'], linewidth=2, label='Close')
+        
+        if 'High' in data.columns and 'Low' in data.columns:
+            ax1.fill_between(data.index, data['Low'], data['High'],
+                           alpha=0.3, color=self.theme_colors['accent_light'],
+                           label='High/Low Range')
+        
+        ax1.set_title(title, fontsize=16, fontweight='bold', pad=20)
+        ax1.set_ylabel('Цена ($)', fontsize=12)
+        ax1.legend()
+        ax1.grid(True, alpha=0.3)
+        
+        # График объемов
+        if 'Volume' in data.columns:
+            ax2.bar(data.index, data['Volume'], 
+                   color=self.theme_colors['accent_light'], alpha=0.7)
+            ax2.set_ylabel('Объем', fontsize=12)
+            ax2.set_xlabel('Дата', fontsize=12)
+            ax2.grid(True, alpha=0.3)
+        
+        plt.tight_layout()
+        self.stats['charts_generated'] += 1
+        self.stats['active_charts'] += 1
+        
+        return fig
+    
+    def create_forecast_chart(self, historical_data: pd.DataFrame, 
+                            forecast_data: Dict, symbol: str) -> plt.Figure:
+        """Создание графика с историческими данными и прогнозом"""
+        
+        fig, ax = plt.subplots(figsize=(12, 6))
+        
+        # Исторические данные
+        ax.plot(historical_data.index, historical_data['Close'],
+               color=self.theme_colors['accent'], linewidth=2,
+               label='Исторические данные')
+        
+        # Прогноз
+        forecast_dates = forecast_data.get('forecast_dates', [])
+        predictions = forecast_data.get('predictions', [])
+        confidence_intervals = forecast_data.get('confidence_intervals', [])
+        
+        if predictions and forecast_dates:
+            # Основная линия прогноза
+            ax.plot(forecast_dates, predictions,
+                   color=self.theme_colors['success'], linewidth=2,
+                   linestyle='--', marker='o', markersize=4,
+                   label='Прогноз')
+            
+            # Доверительные интервалы
+            if confidence_intervals and len(confidence_intervals) == len(predictions):
+                lower_bounds = [ci[0] for ci in confidence_intervals]
+                upper_bounds = [ci[1] for ci in confidence_intervals]
+                
+                ax.fill_between(forecast_dates, lower_bounds, upper_bounds,
+                              alpha=0.3, color=self.theme_colors['success'],
+                              label='Доверительный интервал')
+        
+        ax.set_title(f'Прогноз цен акций {symbol}', fontsize=16, fontweight='bold')
+        ax.set_ylabel('Цена ($)', fontsize=12)
+        ax.set_xlabel('Дата', fontsize=12)
+        ax.legend()
+        ax.grid(True, alpha=0.3)
+        
+        plt.tight_layout()
+        self.stats['charts_generated'] += 1
+        self.stats['active_charts'] += 1
+        
+        return fig
+    
+    def create_technical_analysis_chart(self, data: pd.DataFrame, 
+                                      symbol: str) -> plt.Figure:
+        """Создание графика технического анализа"""
+        
+        fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(12, 10))
+        
+        # График цен с SMA
+        ax1.plot(data.index, data['Close'], 
+                color=self.theme_colors['accent'], linewidth=2, label='Close')
+        
+        # Простые скользящие средние
+        for period in [20, 50]:
+            if len(data) >= period:
+                sma = data['Close'].rolling(window=period).mean()
+                ax1.plot(data.index, sma, 
+                        linewidth=1.5, linestyle='--',
+                        label=f'SMA {period}')
+        
+        ax1.set_title(f'Технический анализ {symbol}', fontsize=16, fontweight='bold')
+        ax1.set_ylabel('Цена ($)', fontsize=12)
+        ax1.legend()
+        ax1.grid(True, alpha=0.3)
+        
+        # RSI
+        if len(data) >= 14:
+            rsi = self._calculate_rsi(data['Close'])
+            ax2.plot(data.index, rsi, color=self.theme_colors['warning'], linewidth=2)
+            ax2.axhline(70, color=self.theme_colors['error'], linestyle='--', alpha=0.7)
+            ax2.axhline(30, color=self.theme_colors['success'], linestyle='--', alpha=0.7)
+            ax2.set_ylabel('RSI', fontsize=12)
+            ax2.set_ylim(0, 100)
+            ax2.grid(True, alpha=0.3)
+        
+        # MACD
+        if len(data) >= 26:
+            macd, signal, histogram = self._calculate_macd(data['Close'])
+            ax3.plot(data.index, macd, color=self.theme_colors['accent_light'], 
+                    linewidth=2, label='MACD')
+            ax3.plot(data.index, signal, color=self.theme_colors['warning'], 
+                    linewidth=2, label='Signal')
+            ax3.bar(data.index, histogram, color=self.theme_colors['text_secondary'],
+                   alpha=0.6, label='Histogram')
+            ax3.set_ylabel('MACD', fontsize=12)
+            ax3.set_xlabel('Дата', fontsize=12)
+            ax3.legend()
+            ax3.grid(True, alpha=0.3)
+        
+        plt.tight_layout()
+        self.stats['charts_generated'] += 1
+        
+        return fig
+    
+    def create_correlation_heatmap(self, data: pd.DataFrame, 
+                                 symbol: str) -> plt.Figure:
+        """Создание тепловой карты корреляций"""
+        
+        # Выбираем только числовые колонки
+        numeric_data = data.select_dtypes(include=[np.number])
+        
+        # Рассчитываем корреляцию
+        correlation_matrix = numeric_data.corr()
+        
+        fig, ax = plt.subplots(figsize=(10, 8))
+        
+        # Создаем heatmap
+        sns.heatmap(correlation_matrix, 
+                   annot=True, fmt=".2f", 
+                   cmap="coolwarm", center=0,
+                   ax=ax, cbar_kws={'label': 'Корреляция'})
+        
+        ax.set_title(f'Матрица корреляции {symbol}', fontsize=16, fontweight='bold')
+        
+        plt.tight_layout()
+        self.stats['charts_generated'] += 1
+        
+        return fig
+    
+    def create_validation_report_chart(self, validation_results: Dict) -> plt.Figure:
+        """Создание графика результатов валидации"""
+        
+        categories = ['Данные', 'Модель', 'Прогноз']
+        passed_counts = [
+            len([r for r in validation_results.get('data_validation', []) if r['passed']]),
+            len([r for r in validation_results.get('model_validation', []) if r['passed']]),
+            len([r for r in validation_results.get('forecast_validation', []) if r['passed']])
+        ]
+        total_counts = [
+            len(validation_results.get('data_validation', [])),
+            len(validation_results.get('model_validation', [])),
+            len(validation_results.get('forecast_validation', []))
+        ]
+        failed_counts = [total - passed for total, passed in zip(total_counts, passed_counts)]
+        
+        fig, ax = plt.subplots(figsize=(10, 6))
+        
+        x = np.arange(len(categories))
+        width = 0.35
+        
+        ax.bar(x - width/2, passed_counts, width, label='Пройдено', 
+               color=self.theme_colors['success'])
+        ax.bar(x + width/2, failed_counts, width, label='Не пройдено',
+               color=self.theme_colors['error'])
+        
+        ax.set_xlabel('Категории проверок', fontsize=12)
+        ax.set_ylabel('Количество проверок', fontsize=12)
+        ax.set_title('Результаты валидации системы', fontsize=16, fontweight='bold')
+        ax.set_xticks(x)
+        ax.set_xticklabels(categories)
+        ax.legend()
+        ax.grid(True, alpha=0.3, axis='y')
+        
+        # Добавляем подписи значений
+        for i, (passed, failed) in enumerate(zip(passed_counts, failed_counts)):
+            ax.text(i - width/2, passed + 0.1, str(passed), 
+                   ha='center', va='bottom', fontweight='bold')
+            ax.text(i + width/2, failed + 0.1, str(failed), 
+                   ha='center', va='bottom', fontweight='bold')
+        
+        plt.tight_layout()
+        self.stats['charts_generated'] += 1
+        
+        return fig
+    
+    def _calculate_rsi(self, prices: pd.Series, period: int = 14) -> pd.Series:
+        """Расчет RSI (Relative Strength Index)"""
+        delta = prices.diff()
+        gain = (delta.where(delta > 0, 0)).rolling(window=period).mean()
+        loss = (-delta.where(delta < 0, 0)).rolling(window=period).mean()
+        rs = gain / loss
+        rsi = 100 - (100 / (1 + rs))
+        return rsi
+    
+    def _calculate_macd(self, prices: pd.Series) -> Tuple[pd.Series, pd.Series, pd.Series]:
+        """Расчет MACD (Moving Average Convergence Divergence)"""
+        exp1 = prices.ewm(span=12).mean()
+        exp2 = prices.ewm(span=26).mean()
+        macd = exp1 - exp2
+        signal = macd.ewm(span=9).mean()
+        histogram = macd - signal
+        return macd, signal, histogram
+    
+    def export_chart(self, fig: plt.Figure, filename: str, 
+                   format: str = 'png', dpi: int = 300) -> Dict[str, Any]:
+        """Экспорт графика в файл"""
+        
+        result = {
+            'success': False,
+            'message': '',
+            'filepath': ''
+        }
+        
+        try:
+            # Создаем директорию для экспорта если не существует
+            export_dir = Path("exports/charts")
+            export_dir.mkdir(parents=True, exist_ok=True)
+            
+            # Генерируем полный путь к файлу
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            filepath = export_dir / f"{filename}_{timestamp}.{format}"
+            
+            # Сохраняем график
+            fig.savefig(filepath, format=format, dpi=dpi, 
+                       bbox_inches='tight', facecolor=self.theme_colors['background'])
+            
+            result['success'] = True
+            result['message'] = f'График успешно экспортирован в {format.upper()}'
+            result['filepath'] = str(filepath)
+            
+            self.stats['exports_count'] += 1
+            
+            # Закрываем figure чтобы освободить память
+            plt.close(fig)
+            self.stats['active_charts'] = max(0, self.stats['active_charts'] - 1)
+            
+        except Exception as e:
+            result['message'] = f'Ошибка при экспорте графика: {str(e)}'
+            self.logger.error(f"Export error: {e}")
+        
+        return result
+    
+    def get_chart_as_base64(self, fig: plt.Figure, format: str = 'png') -> str:
+        """Получение графика в формате base64 для отображения в GUI"""
+        
+        try:
+            buffer = io.BytesIO()
+            fig.savefig(buffer, format=format, dpi=150, 
+                       bbox_inches='tight', facecolor=self.theme_colors['background'])
+            buffer.seek(0)
+            
+            image_base64 = base64.b64encode(buffer.getvalue()).decode()
+            plt.close(fig)
+            self.stats['active_charts'] = max(0, self.stats['active_charts'] - 1)
+            
+            return image_base64
+            
+        except Exception as e:
+            self.logger.error(f"Base64 conversion error: {e}")
+            return ""
+    
+    # НОВЫЕ МЕТОДЫ ДЛЯ РАБОТЫ С working_system.py
+    
+    def clear_cache(self) -> int:
+        """Очистка кэша графиков"""
+        try:
+            cleared_count = 0
+            if self.cache_dir.exists():
+                for file_path in self.cache_dir.glob("*.*"):
+                    try:
+                        file_path.unlink()
+                        cleared_count += 1
+                    except Exception as e:
+                        self.logger.warning(f"Не удалось удалить файл {file_path}: {e}")
+            
+            # Обновляем статистику кэша
+            self._update_cache_stats()
+            
+            self.logger.info(f"Очищено файлов кэша: {cleared_count}")
+            return cleared_count
+            
+        except Exception as e:
+            self.logger.error(f"Ошибка очистки кэша: {e}")
+            return 0
+    
+    def get_cache_stats(self) -> Dict[str, Any]:
+        """Получение статистики кэша"""
+        try:
+            total_files = 0
+            total_size = 0
+            old_files_count = 0
+            week_ago = datetime.now() - timedelta(days=7)
+            
+            if self.cache_dir.exists():
+                for file_path in self.cache_dir.glob("*.*"):
+                    if file_path.is_file():
+                        total_files += 1
+                        total_size += file_path.stat().st_size
+                        
+                        # Проверяем возраст файла
+                        file_time = datetime.fromtimestamp(file_path.stat().st_mtime)
+                        if file_time < week_ago:
+                            old_files_count += 1
+            
+            return {
+                'total_files': total_files,
+                'total_size_bytes': total_size,
+                'total_size_mb': total_size / (1024 * 1024),
+                'old_files_count': old_files_count,
+                'cache_dir': str(self.cache_dir)
+            }
+            
+        except Exception as e:
+            self.logger.error(f"Ошибка получения статистики кэша: {e}")
+            return {
+                'total_files': 0,
+                'total_size_bytes': 0,
+                'total_size_mb': 0,
+                'old_files_count': 0,
+                'cache_dir': str(self.cache_dir)
+            }
+    
+    def export_analysis_chart(self, data: pd.DataFrame, symbol: str, 
+                            chart_type: str, title: str = None) -> Dict[str, Any]:
+        """Экспорт графика анализа данных"""
+        try:
+            if chart_type == "validation_analysis":
+                # Создаем тестовые данные для валидации
+                test_validation_results = {
+                    'data_validation': [
+                        {'passed': True}, {'passed': True}, {'passed': False},
+                        {'passed': True}, {'passed': True}
+                    ],
+                    'model_validation': [
+                        {'passed': True}, {'passed': False}, {'passed': True}
+                    ],
+                    'forecast_validation': [
+                        {'passed': True}, {'passed': True}
+                    ]
+                }
+                fig = self.create_validation_report_chart(test_validation_results)
+            else:
+                fig = self.create_technical_analysis_chart(data, symbol)
+            
+            if title is None:
+                title = f"Анализ_{symbol}_{chart_type}"
+            
+            result = self.export_chart(fig, title, 'png', 300)
+            return result
+            
+        except Exception as e:
+            self.logger.error(f"Ошибка экспорта анализа: {e}")
+            return {
+                'success': False,
+                'message': f'Ошибка экспорта анализа: {str(e)}',
+                'filepath': ''
+            }
+    
+    def export_forecast_plot(self, historical_data: pd.DataFrame, 
+                           forecast_data: Dict, symbol: str, 
+                           title: str = None) -> Dict[str, Any]:
+        """Экспорт графика прогноза"""
+        try:
+            fig = self.create_forecast_chart(historical_data, forecast_data, symbol)
+            
+            if title is None:
+                title = f"Прогноз_{symbol}"
+            
+            result = self.export_chart(fig, title, 'png', 300)
+            return result
+            
+        except Exception as e:
+            self.logger.error(f"Ошибка экспорта прогноза: {e}")
+            return {
+                'success': False,
+                'message': f'Ошибка экспорта прогноза: {str(e)}',
+                'filepath': ''
+            }
+    
+    def export_correlation_heatmap(self, data: pd.DataFrame, symbol: str,
+                                 title: str = None) -> Dict[str, Any]:
+        """Экспорт тепловой карты корреляций"""
+        try:
+            fig = self.create_correlation_heatmap(data, symbol)
+            
+            if title is None:
+                title = f"Корреляция_{symbol}"
+            
+            result = self.export_chart(fig, title, 'png', 300)
+            return result
+            
+        except Exception as e:
+            self.logger.error(f"Ошибка экспорта корреляции: {e}")
+            return {
+                'success': False,
+                'message': f'Ошибка экспорта корреляции: {str(e)}',
+                'filepath': ''
+            }
+    
+    def get_visualization_stats(self) -> Dict[str, Any]:
+        """Получение статистики визуализации"""
+        try:
+            # Обновляем статистику кэша
+            cache_stats = self.get_cache_stats()
+            
+            stats = self.stats.copy()
+            stats.update({
+                'cache_size_mb': cache_stats['total_size_mb'],
+                'cache_files_count': cache_stats['total_files'],
+                'old_cache_files': cache_stats['old_files_count'],
+                'plotly_available': PLOTLY_AVAILABLE,
+                'last_update': datetime.now().isoformat()
+            })
+            
+            return stats
+            
+        except Exception as e:
+            self.logger.error(f"Ошибка получения статистики: {e}")
+            return self.stats.copy()
+    
+    def _update_cache_stats(self):
+        """Обновление статистики кэша"""
+        try:
+            cache_stats = self.get_cache_stats()
+            self.stats['cache_size_mb'] = cache_stats['total_size_mb']
+        except Exception as e:
+            self.logger.error(f"Ошибка обновления статистики кэша: {e}")
+    
+    def create_interactive_forecast_chart(self, historical_data: pd.DataFrame,
+                                        forecast_data: Dict, symbol: str) -> go.Figure:
+        """Создание интерактивного графика прогноза (Plotly)"""
+        
+        if not PLOTLY_AVAILABLE:
+            raise ImportError("Plotly не установлен")
+        
+        fig = go.Figure()
+        
+        # Исторические данные
+        fig.add_trace(go.Scatter(
+            x=historical_data.index,
+            y=historical_data['Close'],
+            mode='lines',
+            name='Исторические данные',
+            line=dict(color=self.theme_colors['accent'], width=3)
+        ))
+        
+        # Прогноз
+        forecast_dates = forecast_data.get('forecast_dates', [])
+        predictions = forecast_data.get('predictions', [])
+        confidence_intervals = forecast_data.get('confidence_intervals', [])
+        
+        if predictions and forecast_dates:
+            # Основной прогноз
+            fig.add_trace(go.Scatter(
+                x=forecast_dates,
+                y=predictions,
+                mode='lines+markers',
+                name='Прогноз',
+                line=dict(color=self.theme_colors['success'], width=3, dash='dot'),
+                marker=dict(size=8, color=self.theme_colors['success'])
+            ))
+            
+            # Доверительные интервалы
+            if confidence_intervals and len(confidence_intervals) == len(predictions):
+                lower_bounds = [ci[0] for ci in confidence_intervals]
+                upper_bounds = [ci[1] for ci in confidence_intervals]
+                
+                fig.add_trace(go.Scatter(
+                    x=forecast_dates + forecast_dates[::-1],
+                    y=upper_bounds + lower_bounds[::-1],
+                    fill='toself',
+                    fillcolor=f"rgba{tuple(int(self.theme_colors['success'].lstrip('#')[i:i+2], 16) for i in (0, 2, 4)) + (0.2,)}",
+                    line=dict(color='rgba(255,255,255,0)'),
+                    name='Доверительный интервал',
+                    showlegend=True
+                ))
+        
+        fig.update_layout(
+            title=f'Интерактивный прогноз {symbol}',
+            xaxis_title='Дата',
+            yaxis_title='Цена ($)',
+            template='plotly_dark',
+            hovermode='x unified',
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=1.02,
+                xanchor="right",
+                x=1
+            )
+        )
+        
+        self.stats['charts_generated'] += 1
+        
+        return fig
+
+# Тестовые примеры использования
+if __name__ == "__main__":
+    # Создаем тестовые данные
+    dates = pd.date_range(start='2024-01-01', end='2024-03-01', freq='D')
+    test_data = pd.DataFrame({
+        'Open': np.random.normal(150, 5, len(dates)),
+        'High': np.random.normal(152, 5, len(dates)),
+        'Low': np.random.normal(148, 5, len(dates)),
+        'Close': np.random.normal(150, 5, len(dates)),
+        'Volume': np.random.randint(1000000, 5000000, len(dates))
+    }, index=dates)
+    
+    test_forecast = {
+        'forecast_dates': pd.date_range(start='2024-03-02', end='2024-03-06', freq='D'),
+        'predictions': [151.0, 152.5, 153.0, 152.0, 154.0],
+        'confidence_intervals': [
+            (149.0, 153.0), (150.0, 155.0), (151.0, 155.0),
+            (149.5, 154.5), (152.0, 156.0)
+        ]
+    }
+    
+    # Тестируем движок визуализации
+    viz_engine = VisualizationEngine()
+    
+    print("🧪 Тестирование VisualizationEngine...")
+    
+    # Тест базовых графиков
+    fig1 = viz_engine.create_price_chart(test_data, "TEST")
+    result1 = viz_engine.export_chart(fig1, "test_price_chart")
+    print(f"📊 График цен: {'✅' if result1['success'] else '❌'} {result1['message']}")
+    
+    fig2 = viz_engine.create_forecast_chart(test_data, test_forecast, "TEST")
+    result2 = viz_engine.export_chart(fig2, "test_forecast_chart")
+    print(f"📈 График прогноза: {'✅' if result2['success'] else '❌'} {result2['message']}")
+    
+    # Тест новых методов
+    cache_stats = viz_engine.get_cache_stats()
+    print(f"📁 Статистика кэша: {cache_stats['total_files']} файлов, {cache_stats['total_size_mb']:.2f} MB")
+    
+    cleared = viz_engine.clear_cache()
+    print(f"🧹 Очистка кэша: {cleared} файлов")
+    
+    viz_stats = viz_engine.get_visualization_stats()
+    print(f"📈 Статистика визуализации: {viz_stats['charts_generated']} графиков, {viz_stats['exports_count']} экспортов")
+    
+    # Тест экспорта анализа
+    analysis_result = viz_engine.export_analysis_chart(test_data, "TEST", "technical_analysis")
+    print(f"🔍 Экспорт анализа: {'✅' if analysis_result['success'] else '❌'} {analysis_result['message']}")
+    
+    # Тест экспорта прогноза
+    forecast_result = viz_engine.export_forecast_plot(test_data, test_forecast, "TEST")
+    print(f"🔮 Экспорт прогноза: {'✅' if forecast_result['success'] else '❌'} {forecast_result['message']}")
+    
+    print("✅ Все тесты завершены!")

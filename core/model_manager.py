@@ -1,6 +1,6 @@
 """
 МОДУЛЬ MODEL_MANAGER.PY
-Исправленная версия без синтаксических ошибок
+Улучшенная версия с автоматическим подбором признаков, проверкой данных и очисткой моделей
 """
 
 import tensorflow as tf
@@ -9,10 +9,12 @@ import pandas as pd
 import json
 import pickle
 import os
-from datetime import datetime
+import shutil
+from datetime import datetime, timedelta
 from pathlib import Path
 from sklearn.preprocessing import MinMaxScaler
 from sklearn.metrics import mean_absolute_error, mean_squared_error
+from sklearn.feature_selection import SelectKBest, f_regression
 import logging
 
 class ModelVersion:
@@ -31,12 +33,14 @@ class ModelVersion:
             'model_architecture': '',
             'training_period': '',
             'feature_set': [],
+            'selected_features': [],
             'hyperparameters': {},
             'performance_metrics': {},
-            'data_statistics': {}
+            'data_statistics': {},
+            'feature_importance': {}
         }
     
-    def save_model(self, model, scaler, feature_config, training_history):
+    def save_model(self, model, scaler, feature_config, training_history, feature_importance=None):
         """Сохранение полной версии модели"""
         try:
             # Сохранение весов Keras модели
@@ -55,7 +59,8 @@ class ModelVersion:
                 'model_architecture': model.to_json(),
                 'last_updated': datetime.now().isoformat(),
                 'training_history': training_history.history,
-                'model_size': self._get_file_size(f"{self.base_path}/model_weights.h5")
+                'model_size': self._get_file_size(f"{self.base_path}/model_weights.h5"),
+                'feature_importance': feature_importance or {}
             })
             
             self._save_metadata()
@@ -111,7 +116,7 @@ class ModelVersion:
             return 0
 
 class ModelRegistry:
-    """Реестр всех моделей"""
+    """Реестр всех моделей с функцией очистки"""
     
     def __init__(self):
         self.registry_path = "models/model_registry.json"
@@ -154,6 +159,79 @@ class ModelRegistry:
                            key=lambda x: models[x].get('created_date', ''))
         return latest_version, models[latest_version]
     
+    def cleanup_old_models(self, symbol, keep_count=5, max_age_days=30):
+        """Очистка старых моделей"""
+        try:
+            models = self.get_company_models(symbol)
+            if len(models) <= keep_count:
+                return 0
+            
+            # Сортируем модели по дате создания
+            sorted_models = sorted(models.items(), 
+                                 key=lambda x: x[1].get('created_date', ''), 
+                                 reverse=True)
+            
+            deleted_count = 0
+            current_time = datetime.now()
+            
+            for i, (version_id, metadata) in enumerate(sorted_models):
+                # Удаляем модели старше max_age_days дней
+                created_date_str = metadata.get('created_date', '')
+                if created_date_str:
+                    try:
+                        created_date = datetime.fromisoformat(created_date_str.replace('Z', '+00:00'))
+                        age_days = (current_time - created_date).days
+                        
+                        if age_days > max_age_days:
+                            self._delete_model_files(symbol, version_id)
+                            deleted_count += 1
+                            continue
+                    except:
+                        pass
+                
+                # Удаляем модели сверх keep_count
+                if i >= keep_count:
+                    self._delete_model_files(symbol, version_id)
+                    deleted_count += 1
+            
+            # Обновляем реестр после удаления
+            if deleted_count > 0:
+                self._update_registry_after_cleanup(symbol)
+            
+            logging.info(f"Удалено {deleted_count} старых моделей для {symbol}")
+            return deleted_count
+            
+        except Exception as e:
+            logging.error(f"Ошибка очистки моделей: {e}")
+            return 0
+    
+    def _delete_model_files(self, symbol, version_id):
+        """Удаление файлов модели"""
+        try:
+            model_path = f"models/{symbol}/{version_id}"
+            if os.path.exists(model_path):
+                shutil.rmtree(model_path)
+                logging.info(f"Удалена модель: {symbol}/{version_id}")
+        except Exception as e:
+            logging.error(f"Ошибка удаления файлов модели: {e}")
+    
+    def _update_registry_after_cleanup(self, symbol):
+        """Обновление реестра после очистки"""
+        try:
+            registry = self._load_registry()
+            if symbol in registry['companies']:
+                # Оставляем только существующие модели
+                existing_models = {}
+                for version_id in registry['companies'][symbol]:
+                    model_path = f"models/{symbol}/{version_id}"
+                    if os.path.exists(model_path):
+                        existing_models[version_id] = registry['companies'][symbol][version_id]
+                
+                registry['companies'][symbol] = existing_models
+                self._save_registry(registry)
+        except Exception as e:
+            logging.error(f"Ошибка обновления реестра: {e}")
+    
     def _load_registry(self):
         """Загрузка реестра"""
         try:
@@ -168,7 +246,7 @@ class ModelRegistry:
             json.dump(registry, f, indent=2, default=str)
 
 class ModelTrainer:
-    """Класс для обучения моделей"""
+    """Класс для обучения моделей с улучшенным подбором признаков и проверкой данных"""
     
     def __init__(self):
         self.model_registry = ModelRegistry()
@@ -179,6 +257,96 @@ class ModelTrainer:
         """Установка конфигурации обучения"""
         self.training_config = training_config
         logging.info("Конфигурация обучения установлена")
+    
+    def validate_training_data(self, data):
+        """Проверка качества данных перед обучением"""
+        issues = []
+        
+        # Проверка на NaN значения
+        nan_count = data.isnull().sum().sum()
+        if nan_count > 0:
+            issues.append(f"Обнаружено {nan_count} NaN значений")
+        
+        # Проверка на бесконечные значения
+        inf_count = np.isinf(data.select_dtypes(include=[np.number])).sum().sum()
+        if inf_count > 0:
+            issues.append(f"Обнаружено {inf_count} бесконечных значений")
+        
+        # Проверка на отрицательные цены
+        price_columns = ['Open', 'High', 'Low', 'Close']
+        for col in price_columns:
+            if col in data.columns:
+                negative_prices = (data[col] <= 0).sum()
+                if negative_prices > 0:
+                    issues.append(f"Обнаружено {negative_prices} отрицательных цен в {col}")
+        
+        # Проверка на аномальные объемы
+        if 'Volume' in data.columns:
+            zero_volumes = (data['Volume'] <= 0).sum()
+            if zero_volumes > 0:
+                issues.append(f"Обнаружено {zero_volumes} нулевых или отрицательных объемов")
+        
+        # Проверка на выбросы в ценах
+        if 'Close' in data.columns:
+            Q1 = data['Close'].quantile(0.25)
+            Q3 = data['Close'].quantile(0.75)
+            IQR = Q3 - Q1
+            outliers = ((data['Close'] < (Q1 - 1.5 * IQR)) | (data['Close'] > (Q3 + 1.5 * IQR))).sum()
+            if outliers > len(data) * 0.05:  # Более 5% выбросов
+                issues.append(f"Обнаружено {outliers} выбросов в ценах ({outliers/len(data)*100:.1f}%)")
+        
+        return len(issues) == 0, issues
+    
+    def select_best_features(self, data, target_column='Close', k=8):
+        """Автоматический подбор лучших признаков"""
+        try:
+            # Доступные признаки (исключая целевую переменную)
+            feature_candidates = [
+                'Open', 'High', 'Low', 'Volume', 
+                'SMA_20', 'SMA_50', 'RSI', 'MACD', 
+                'BB_Upper', 'BB_Lower', 'Volume_SMA'
+            ]
+            
+            # Исключаем целевую переменную из кандидатов для feature selection
+            available_features = [f for f in feature_candidates if f in data.columns and f != target_column]
+            
+            if len(available_features) < 2:
+                logging.warning("Недостаточно признаков для отбора")
+                return available_features, {}
+            
+            # Подготовка данных для feature selection
+            X = data[available_features].fillna(method='ffill').fillna(method='bfill')
+            y = data[target_column]
+            
+            # Удаляем строки с NaN в целевой переменной
+            valid_mask = ~y.isnull()
+            X = X[valid_mask]
+            y = y[valid_mask]
+            
+            if len(X) < 10:
+                logging.warning("Недостаточно данных для отбора признаков")
+                return available_features, {}
+            
+            # Применяем SelectKBest для отбора признаков
+            selector = SelectKBest(score_func=f_regression, k=min(k, len(available_features)))
+            selector.fit(X, y)
+            
+            # Получаем оценки важности признаков
+            feature_scores = dict(zip(available_features, selector.scores_))
+            
+            # Выбираем лучшие признаки
+            selected_features = [available_features[i] for i in selector.get_support(indices=True)]
+            
+            logging.info(f"Отобрано {len(selected_features)} лучших признаков из {len(available_features)}")
+            logging.info(f"Важность признаков: {feature_scores}")
+            
+            return selected_features, feature_scores
+            
+        except Exception as e:
+            logging.error(f"Ошибка отбора признаков: {e}")
+            # Возвращаем все доступные признаки в случае ошибки
+            available_features = [f for f in feature_candidates if f in data.columns and f != target_column]
+            return available_features, {}
     
     def create_model_architecture(self, input_shape):
         """Создание архитектуры LSTM модели"""
@@ -204,16 +372,31 @@ class ModelTrainer:
             logging.error(f"Ошибка создания модели: {e}")
             return None
     
-    def prepare_training_data(self, data, lookback_days=60):
-        """Подготовка данных для обучения"""
+    def prepare_training_data(self, data, lookback_days=60, use_feature_selection=True):
+        """Подготовка данных для обучения с автоматическим подбором признаков"""
         
-        # Выбор признаков
-        feature_columns = ['Open', 'High', 'Low', 'Close', 'Volume', 
-                          'SMA_20', 'SMA_50', 'RSI', 'Volume_SMA']
+        # Проверка качества данных
+        is_valid, issues = self.validate_training_data(data)
+        if not is_valid:
+            logging.warning(f"Проблемы с данными: {issues}")
         
-        # Используем только существующие колонки
-        available_columns = [col for col in feature_columns if col in data.columns]
-        feature_data = data[available_columns].values
+        # Автоматический подбор признаков
+        if use_feature_selection:
+            selected_features, feature_importance = self.select_best_features(data)
+        else:
+            # Используем все доступные признаки
+            feature_columns = ['Open', 'High', 'Low', 'Close', 'Volume', 
+                             'SMA_20', 'SMA_50', 'RSI', 'Volume_SMA']
+            selected_features = [col for col in feature_columns if col in data.columns]
+            feature_importance = {}
+        
+        # ВАЖНО: добавляем 'Close' обратно в признаки, так как он нужен для обучения
+        if 'Close' not in selected_features:
+            selected_features.append('Close')
+        
+        logging.info(f"Используемые признаки: {selected_features}")
+        
+        feature_data = data[selected_features].values
         
         # Масштабирование
         scaler = MinMaxScaler()
@@ -224,7 +407,7 @@ class ModelTrainer:
         for i in range(lookback_days, len(scaled_data)):
             X.append(scaled_data[i-lookback_days:i])
             # Прогнозируем цену закрытия
-            close_idx = available_columns.index('Close')
+            close_idx = selected_features.index('Close')
             y.append(scaled_data[i, close_idx])
         
         X, y = np.array(X), np.array(y)
@@ -235,27 +418,31 @@ class ModelTrainer:
         y_train, y_val = y[:split_idx], y[split_idx:]
         
         feature_config = {
-            'columns': available_columns,
+            'columns': selected_features,
             'lookback_days': lookback_days,
             'scaler_params': {
                 'data_min': scaler.data_min_.tolist(),
                 'data_max': scaler.data_max_.tolist()
-            }
+            },
+            'feature_importance': feature_importance
         }
         
-        return X_train, X_val, y_train, y_val, scaler, feature_config
+        return X_train, X_val, y_train, y_val, scaler, feature_config, feature_importance
     
-    def train_model(self, symbol, data, lookback_days=60, epochs=50):
-        """Обучение новой модели"""
+    def train_model(self, symbol, data, lookback_days=60, epochs=50, use_feature_selection=True):
+        """Обучение новой модели с улучшенной подготовкой данных"""
         try:
             # Использование конфигурации если установлена
             if self.training_config:
                 lookback_days = self.training_config.get('lookback_days', lookback_days)
                 epochs = self.training_config.get('epochs', epochs)
             
-            # Подготовка данных
-            X_train, X_val, y_train, y_val, scaler, feature_config = \
-                self.prepare_training_data(data, lookback_days)
+            # Очистка старых моделей перед обучением
+            self.model_registry.cleanup_old_models(symbol)
+            
+            # Подготовка данных с автоматическим подбором признаков
+            X_train, X_val, y_train, y_val, scaler, feature_config, feature_importance = \
+                self.prepare_training_data(data, lookback_days, use_feature_selection)
             
             # Создание модели
             model = self.create_model_architecture((X_train.shape[1], X_train.shape[2]))
@@ -285,13 +472,14 @@ class ModelTrainer:
             model_version = ModelVersion(symbol, version_id)
             
             # Сохранение модели
-            success = model_version.save_model(model, scaler, feature_config, history)
+            success = model_version.save_model(model, scaler, feature_config, history, feature_importance)
             if not success:
                 return None, "Ошибка сохранения модели"
             
             # Регистрация в реестре
             self.model_registry.register_model(symbol, version_id, model_version.metadata)
             
+            logging.info(f"Модель {version_id} для {symbol} успешно обучена")
             return model_version, history
             
         except Exception as e:
@@ -301,4 +489,26 @@ class ModelTrainer:
 # Тестовые примеры использования
 if __name__ == "__main__":
     trainer = ModelTrainer()
-    print("✅ ModelManager загружен успешно!")
+    
+    # Тест проверки данных
+    test_data = pd.DataFrame({
+        'Open': [100, 101, 102, np.nan, 104],
+        'High': [105, 106, 107, 108, 109],
+        'Low': [95, 96, 97, 98, 99],
+        'Close': [102, 103, 104, 105, 106],
+        'Volume': [1000000, 2000000, 3000000, 4000000, 5000000],
+        'SMA_20': [101, 102, 103, 104, 105],
+        'RSI': [50, 55, 60, 65, 70]
+    })
+    
+    is_valid, issues = trainer.validate_training_data(test_data)
+    print(f"Данные валидны: {is_valid}")
+    if not is_valid:
+        print("Проблемы:", issues)
+    
+    # Тест отбора признаков
+    selected_features, importance = trainer.select_best_features(test_data.fillna(100))
+    print(f"Выбранные признаки: {selected_features}")
+    print(f"Важность: {importance}")
+    
+    print("✅ ModelManager улучшен и готов к работе!")
