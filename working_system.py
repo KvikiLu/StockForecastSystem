@@ -92,7 +92,7 @@ def create_main_interface(app, data_manager, model_trainer, forecast_engine,
     
     # Заголовок
     title_label = ctk.CTkLabel(app, 
-        text="СИСТЕМА ПРОГНОЗИРОВАНИЯ АКЦИЙ\nМагистерская диссертация",
+        text="СИСТЕМА ПРОГНОЗИРОВАНИЯ АКЦИЙ\nБакалаврская диссертация",
         font=("Arial", 20, "bold"))
     title_label.pack(pady=20)
     
